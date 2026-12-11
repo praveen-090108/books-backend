@@ -43,15 +43,18 @@ public class LeadManagementService {
     private final DataScopeService dataScopes;
     private final AppUserRepository appUsers;
     private final TenantContext tenants;
+    private final com.intelliatech.app.security.PermissionGuard submissionPermissions;
 
     public LeadManagementService(JdbcTemplate jdbc, ObjectMapper objectMapper, CurrentUserService currentUsers,
-                                 DataScopeService dataScopes, AppUserRepository appUsers, TenantContext tenants) {
+                                 DataScopeService dataScopes, AppUserRepository appUsers, TenantContext tenants,
+                                 com.intelliatech.app.security.PermissionGuard submissionPermissions) {
         this.jdbc = jdbc;
         this.objectMapper = objectMapper;
         this.currentUsers = currentUsers;
         this.dataScopes = dataScopes;
         this.appUsers = appUsers;
         this.tenants = tenants;
+        this.submissionPermissions = submissionPermissions;
     }
 
     private Long organizationId() { return tenants.requireOrganizationId(); }
@@ -214,7 +217,17 @@ public class LeadManagementService {
         if (StringUtils.hasText(filters.get("from"))) { where += " AND DATE(l.created_at)>=?"; args.add(Date.valueOf(filters.get("from"))); }
         if (StringUtils.hasText(filters.get("to"))) { where += " AND DATE(l.created_at)<=?"; args.add(Date.valueOf(filters.get("to"))); }
         String joins=" LEFT JOIN lead_companies c ON c.id=l.company_id LEFT JOIN lead_contacts ct ON ct.id=l.primary_contact_id JOIN lead_pipelines p ON p.id=l.pipeline_id JOIN pipeline_stages s ON s.id=l.stage_id ";
-        return page(baseLeadSelect()+" WHERE "+where+" ORDER BY l.created_at DESC", "SELECT COUNT(*) FROM leads l "+joins+" WHERE "+where,args,page,size);
+        var kinds = new ArrayList<String>();
+        if (submissionPermissions.can("lead","resource_submissions","VIEW")) kinds.add("'resources'");
+        if (submissionPermissions.can("lead","proposal_submissions","VIEW")) kinds.add("'proposals'");
+        String select = baseLeadSelect();
+        if (!kinds.isEmpty()) {
+            String kind = "CASE WHEN l.lead_type='STAFFING' THEN 'resources' WHEN l.lead_type='FIXED_COST' THEN 'proposals' END";
+            String visible = "l.draft=FALSE AND "+kind+" IN ("+String.join(",",kinds)+")";
+            String sub = " FROM lead_submissions sub WHERE sub.organization_id=l.organization_id AND sub.lead_id=l.id AND sub.kind="+kind+" AND sub.deleted_at IS NULL)";
+            select = select.replaceFirst("SELECT ", "SELECT CASE WHEN "+visible+" THEN (SELECT COUNT(*)"+sub+" END submissionCount, CASE WHEN "+visible+" THEN (SELECT MAX(sub.submission_date)"+sub+" END lastSubmissionDate, ");
+        }
+        return page(select+" WHERE "+where+" ORDER BY l.created_at DESC", "SELECT COUNT(*) FROM leads l "+joins+" WHERE "+where,args,page,size);
     }
 
     public Map<String,Object> lead(long id) {
@@ -333,7 +346,8 @@ public class LeadManagementService {
     public Map<String,Object> leadTasks(long id){assertLeadAccess(id);List<Map<String,Object>>rows=support("lead_tasks","LEAD",id);return map("content",rows,"totalElements",rows.size());}
     public Map<String,Object> leadStageHistory(long id){assertLeadAccess(id);List<Map<String,Object>>rows=jdbc.queryForList("SELECT historyRow.id,historyRow.stage,historyRow.amount,historyRow.enteredAt,historyRow.exitedAt,TIMESTAMPDIFF(DAY,historyRow.enteredAt,COALESCE(historyRow.exitedAt,CURRENT_TIMESTAMP)) durationDays,historyRow.exitedAt IS NULL currentStage,historyRow.modifiedBy,historyRow.previousStage,historyRow.changeSource FROM (SELECT h.id,ts.name stage,l.expected_value amount,h.changed_at enteredAt,LEAD(h.changed_at) OVER (ORDER BY h.changed_at) exitedAt,h.changed_by modifiedBy,fs.name previousStage,h.reason changeSource FROM lead_stage_history h JOIN leads l ON l.id=h.lead_id JOIN pipeline_stages ts ON ts.id=h.to_stage_id LEFT JOIN pipeline_stages fs ON fs.id=h.from_stage_id WHERE h.lead_id=?) historyRow ORDER BY historyRow.enteredAt DESC",id);return map("content",rows,"totalElements",rows.size());}
 
-    @Transactional public Map<String,Object> saveLead(Long id, Map<String,Object> body, boolean draft) {
+    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public Map<String,Object> saveLead(Long id, Map<String,Object> body, boolean draft) {
         require(body,"leadName","Lead name is required."); require(body,"leadType","Lead type is required."); require(body,"pipelineId","Pipeline is required."); require(body,"stageId","Stage is required."); require(body,"source","Source is required.");
         if (!draft) require(body,"primarySkillId","Please select a Primary Skill.");
         Long primarySkillId=nullableLong(body.get("primarySkillId"));
@@ -351,7 +365,10 @@ public class LeadManagementService {
                         organizationId(),number,text(body.get("leadName"),""),text(body.get("leadType"),"FIXED_COST"),primarySkillId,secondarySkill,pipeline,stage,status,text(body.get("source"),"Other"),owner,decimal(body.get("expectedValue")),date(body.get("expectedCloseDate")),probability,number(body.get("leadScore")),text(body.get("nextStep"),null),text(body.get("priority"),"MEDIUM"),text(body.get("description"),null),nullableLong(body.get("companyId")),nullableLong(body.get("primaryContactId")),json(body.get("typeDetails")),text(body.get("tags"),null),draft,actor,actor);
                 stageHistory(id,null,stage,null,probability,"Lead created",actor); activity("LEAD",id,"LEAD_CREATED","Lead created",text(body.get("description"),""));
             } else {
-                assertLeadAccess(id); Map<String,Object> old=one("SELECT stage_id stageId,probability FROM leads WHERE id=?",List.of(id));
+                assertLeadAccess(id); Map<String,Object> old=one("SELECT stage_id stageId,probability,lead_type leadType FROM leads WHERE id=? FOR UPDATE",List.of(id));
+                if (!text(body.get("leadType"),"FIXED_COST").equalsIgnoreCase(String.valueOf(old.get("leadType")))
+                        && jdbc.queryForObject("SELECT COUNT(*) FROM lead_submissions WHERE organization_id=? AND lead_id=?", Long.class, organizationId(), id)>0)
+                    throw new IllegalArgumentException("Lead type cannot change after submissions have been recorded.");
                 jdbc.update("UPDATE leads SET lead_name=?,lead_type=?,primary_skill_id=?,secondary_skill=?,pipeline_id=?,stage_id=?,status=?,source=?,owner_id=?,expected_value=?,expected_close_date=?,probability=?,lead_score=?,next_step=?,priority=?,description=?,company_id=?,primary_contact_id=?,type_details_json=?,tags=?,draft=?,updated_by=? WHERE id=?",
                         text(body.get("leadName"),""),text(body.get("leadType"),"FIXED_COST"),primarySkillId,secondarySkill,pipeline,stage,status,text(body.get("source"),"Other"),owner,decimal(body.get("expectedValue")),date(body.get("expectedCloseDate")),probability,number(body.get("leadScore")),text(body.get("nextStep"),null),text(body.get("priority"),"MEDIUM"),text(body.get("description"),null),nullableLong(body.get("companyId")),nullableLong(body.get("primaryContactId")),json(body.get("typeDetails")),text(body.get("tags"),null),draft,actor,id);
                 if (number(old.get("stageId"))!=stage) stageHistory(id,number(old.get("stageId")),stage,number(old.get("probability")),probability,"Lead updated",actor);
@@ -446,7 +463,7 @@ public class LeadManagementService {
     private String accessibleUserIdSql(){var scope=dataScopes.getCurrentDataScope();if(scope.unrestricted())return "-1";var values=scope.accessibleUserIds().stream().map(String::valueOf).toList();return values.isEmpty()?"-1":String.join(",",values);}
     private String businessRecordAccess(String alias){return admin()?"1=1":alias+".created_by IN ("+accessibleUserIdSql()+")";}
     private String sql(String value){return value==null?"":value.replace("'","''");}
-    private void assertLeadAccess(long id){Integer count=jdbc.queryForObject("SELECT COUNT(*) FROM leads l WHERE l.id=? AND "+access("l")+" AND l.deleted=FALSE",Integer.class,id);if(count==null||count==0)throw new ResourceNotFoundException("Lead not found or not accessible.");}
+    public void assertLeadAccess(long id){Integer count=jdbc.queryForObject("SELECT COUNT(*) FROM leads l WHERE l.id=? AND "+access("l")+" AND l.deleted=FALSE",Integer.class,id);if(count==null||count==0)throw new ResourceNotFoundException("Lead not found or not accessible.");}
     private void syncLeadContacts(long id,Map<String,Object>b){jdbc.update("DELETE FROM lead_contact_mapping WHERE lead_id=?",id);Long primary=nullableLong(b.get("primaryContactId"));if(primary!=null)jdbc.update("INSERT IGNORE INTO lead_contact_mapping(lead_id,contact_id,primary_contact) VALUES(?,?,TRUE)",id,primary);Object ids=b.get("contactIds");if(ids instanceof List<?> list)for(Object value:list){Long contact=nullableLong(value);if(contact!=null)jdbc.update("INSERT IGNORE INTO lead_contact_mapping(lead_id,contact_id,primary_contact) VALUES(?,?,?)",id,contact,Objects.equals(contact,primary));}}
     private void syncStages(long pipeline,List<?> stages){
         Map<Long,String> existing=jdbc.query("SELECT id,name FROM pipeline_stages WHERE pipeline_id=? AND active=TRUE",(rs,row)->Map.entry(rs.getLong("id"),rs.getString("name")),pipeline).stream().collect(Collectors.toMap(Map.Entry::getKey,Map.Entry::getValue));

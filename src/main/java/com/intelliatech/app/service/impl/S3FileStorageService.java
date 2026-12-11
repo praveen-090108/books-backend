@@ -129,6 +129,9 @@ public class S3FileStorageService implements FileStorageService {
 
     @Override
     public StoredFile download(String key) {
+        if (key != null && key.contains("private/lead-submissions/")) {
+            throw new IllegalArgumentException("File does not exist.");
+        }
         if (!isS3Key(key) && legacyLocalFileExists(key)) {
             return downloadLegacyLocalFile(key);
         }
@@ -138,6 +141,52 @@ public class S3FileStorageService implements FileStorageService {
             return new StoredFile(object.content(), object.contentType());
         }
         throw new IllegalArgumentException("File does not exist.");
+    }
+
+    @Override
+    public StoredFile downloadLeadSubmission(String key, long organizationId, long leadId) {
+        String prefix = normalizedPrefix() + "private/lead-submissions/" + organizationId + "/" + leadId + "/";
+        if (key == null || !key.startsWith(prefix) || !key.substring(prefix.length()).matches("[a-f0-9-]{36}\\.[a-z0-9]+")) {
+            throw new IllegalArgumentException("File does not exist.");
+        }
+        var object = s3StorageUtil.download(key);
+        return new StoredFile(object.content(), object.contentType());
+    }
+
+    @Override
+    public FileUploadResponse uploadLeadSubmission(MultipartFile file, long organizationId, long leadId, boolean proposal) {
+        Set<String> resumeTypes = Set.of("application/pdf", "application/msword",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        Set<String> types = new java.util.HashSet<>(resumeTypes);
+        if (proposal) types.addAll(Set.of("application/vnd.ms-excel", "application/vnd.ms-powerpoint",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation"));
+        validateFile(file, (proposal ? 25L : 10L) * 1024 * 1024, types,
+                "An attachment is required.", "Attachment exceeds the allowed size.", "Unsupported attachment type.");
+        String ext = extension(file.getOriginalFilename() == null ? "" : file.getOriginalFilename());
+        String expected = switch (ext) {
+            case ".pdf" -> "application/pdf";
+            case ".doc" -> "application/msword";
+            case ".docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+            case ".xls" -> "application/vnd.ms-excel";
+            case ".xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            case ".ppt" -> "application/vnd.ms-powerpoint";
+            case ".pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+            default -> "";
+        };
+        if (!expected.equalsIgnoreCase(file.getContentType())) throw new IllegalArgumentException("Attachment extension does not match its type.");
+        byte[] signature = java.util.HexFormat.of().parseHex(switch (ext) {
+            case ".pdf" -> "255044462d";
+            case ".doc", ".xls", ".ppt" -> "d0cf11e0a1b11ae1";
+            default -> "504b0304";
+        });
+        try (var stream = file.getInputStream()) {
+            if (!java.util.Arrays.equals(stream.readNBytes(signature.length), signature))
+                throw new IllegalArgumentException("Attachment contents do not match its type.");
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("Unable to read attachment.", ex);
+        }
+        return upload(file, "private/lead-submissions/" + organizationId + "/" + leadId + "/", "submission");
     }
 
     private StoredFile downloadLegacyLocalFile(String key) {

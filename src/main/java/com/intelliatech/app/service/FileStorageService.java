@@ -17,6 +17,8 @@ public interface FileStorageService {
 
     FileUploadResponse uploadLeadProfile(MultipartFile file);
 
+    FileUploadResponse uploadLeadSubmission(MultipartFile file, long organizationId, long leadId, boolean proposal);
+
     FileUploadResponse uploadCustomerAttachment(MultipartFile file);
 
     FileUploadResponse uploadProjectDocument(MultipartFile file, String projectType, Long projectId);
@@ -24,4 +26,5 @@ public interface FileStorageService {
     FileUploadResponse uploadAssetImage(MultipartFile file, Long assetId);
 
     StoredFile download(String key);
+    StoredFile downloadLeadSubmission(String key, long organizationId, long leadId);
 }

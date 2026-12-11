@@ -37,14 +37,23 @@ public class S3StorageUtil {
     ) {
         var properties = validateConfiguration();
         try (S3Client s3Client = settings.s3Client()) {
+            if (key.contains("private/lead-submissions/")) {
+                var protection = s3Client.getPublicAccessBlock(software.amazon.awssdk.services.s3.model.GetPublicAccessBlockRequest.builder()
+                        .bucket(properties.bucket()).build()).publicAccessBlockConfiguration();
+                if (protection == null || !Boolean.TRUE.equals(protection.blockPublicAcls())
+                        || !Boolean.TRUE.equals(protection.ignorePublicAcls()) || !Boolean.TRUE.equals(protection.blockPublicPolicy())
+                        || !Boolean.TRUE.equals(protection.restrictPublicBuckets())) {
+                    throw new IllegalStateException("Lead submissions require an S3 bucket with all public access blocks enabled.");
+                }
+            }
             PutObjectRequest request = PutObjectRequest.builder()
                     .bucket(properties.bucket())
                     .key(key)
                     .contentType(contentType)
-                    .cacheControl("public, max-age=31536000")
+                    .cacheControl(key.contains("private/lead-submissions/") ? "private, no-store" : "public, max-age=31536000")
                     .build();
             s3Client.putObject(request, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
-            return new FileUploadResponse(key, publicUrl(key), originalName, contentType, file.getSize());
+            return new FileUploadResponse(key, key.contains("private/lead-submissions/") ? null : publicUrl(key), originalName, contentType, file.getSize());
         } catch (IOException exception) {
             log.error("Unable to read upload stream for S3 bucket '{}' and key '{}'", properties.bucket(), key, exception);
             throw new IllegalStateException("We couldn't upload your document. Please try again.", exception);

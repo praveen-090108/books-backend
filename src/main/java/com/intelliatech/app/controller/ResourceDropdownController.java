@@ -4,6 +4,7 @@ import com.intelliatech.app.dto.response.ResourceDropdownResponse;
 import com.intelliatech.app.dto.response.ResourceLoginProfileResponse;
 import com.intelliatech.app.exception.ResourceNotFoundException;
 import com.intelliatech.app.repository.BusinessRecordRepository;
+import com.intelliatech.app.security.TenantContext;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,6 +23,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class ResourceDropdownController {
     private final BusinessRecordRepository resources;
     private final JdbcTemplate jdbc;
+    private final TenantContext tenants;
+
+    @GetMapping("/contract-vendors")
+    @PreAuthorize("@permissionGuard.can('resources','resources','CREATE') or @permissionGuard.can('resources','resources','EDIT')")
+    public List<ContractVendorOption> contractVendors() {
+        return jdbc.query("SELECT id, vendor_name FROM vendors WHERE organization_id=? AND status='ACTIVE' ORDER BY vendor_name,id",
+                (row, index) -> new ContractVendorOption(row.getLong("id"), row.getString("vendor_name")),
+                tenants.requireOrganizationId());
+    }
+
+    public record ContractVendorOption(Long id, String name) {}
 
     @GetMapping("/dropdown")
     public List<ResourceDropdownResponse> dropdown() {

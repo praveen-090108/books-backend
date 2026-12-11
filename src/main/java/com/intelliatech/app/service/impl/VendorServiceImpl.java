@@ -189,8 +189,8 @@ public class VendorServiceImpl implements VendorService {
                     "This vendor cannot be deleted because transactions are associated with it."
             );
         }
-        businessRecordRepository.findByRecordNumber(vendor.getVendorNumber())
-                .filter(record -> "purchases".equals(record.getModule()) && "vendors".equals(record.getType()))
+        businessRecordRepository.findByOrganizationIdAndModuleAndTypeAndRecordNumber(
+                        vendor.getOrganizationId(), "purchases", "vendors", vendor.getVendorNumber())
                 .ifPresent(businessRecordRepository::delete);
         vendorRepository.delete(vendor);
     }

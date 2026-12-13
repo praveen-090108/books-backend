@@ -107,7 +107,53 @@ public class LeadSubmissionController {
     @GetMapping("/{kind:resources|proposals}/{id}")
     public Map<String,Object> get(@PathVariable long leadId,@PathVariable Kind kind,@PathVariable long id) {
         access(leadId,kind,"VIEW",false);
-        return present(row(leadId,kind,id),kind);
+        var details=present(row(leadId,kind,id),kind);
+        String historyTable=kind==Kind.resources?"lead_resource_status_history":"lead_proposal_status_history";
+        details.put("statusHistory",jdbc.queryForList(
+                "SELECT id,previous_status,status,remarks,changed_by,changed_at FROM "+historyTable+" WHERE submission_id=? ORDER BY id DESC",id));
+        return details;
+    }
+
+    public enum ResourceStatus { PROFILE_SUBMITTED, INTERVIEW, SELECTED, REJECTED }
+    public record StatusChange(@NotNull ResourceStatus status,@NotBlank @Size(max=4000) String remarks) {}
+    public enum ProposalStatus { SUBMITTED, WON, REJECTED }
+    public record ProposalStatusChange(@NotNull ProposalStatus status,@NotBlank @Size(max=4000) String remarks) {}
+
+    @PatchMapping("/proposals/{id}/status")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void updateProposalStatus(@PathVariable long leadId,@PathVariable long id,@Valid @RequestBody ProposalStatusChange input) {
+        access(leadId,Kind.proposals,"EDIT",true);
+        var proposal=row(leadId,Kind.proposals,id);
+        String previous=Objects.toString(proposal.get("proposal_status"),ProposalStatus.SUBMITTED.name());
+        String next=input.status().name();
+        boolean changed=!previous.equals(next);
+        if (changed) jdbc.update("UPDATE lead_submissions SET proposal_status=? WHERE "+SCOPE+" AND id=?",next,org(),leadId,Kind.proposals.name(),id);
+        jdbc.update("INSERT INTO lead_proposal_status_history(submission_id,previous_status,status,remarks,changed_by) VALUES (?,?,?,?,?)",
+                id,previous,next,input.remarks().strip(),actor());
+        activity(leadId,id,changed?"Proposal status changed: "+next:"Proposal remark added");
+        audit(id,Kind.proposals,changed?"STATUS_CHANGE":"ADD_REMARK");
+    }
+
+    @PatchMapping("/resources/{id}/status")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void changeResourceStatus(@PathVariable long leadId,@PathVariable long id,@Valid @RequestBody StatusChange input) {
+        access(leadId,Kind.resources,"EDIT",true);
+        var submission=row(leadId,Kind.resources,id);
+        String previous=Objects.toString(submission.get("resource_status"),ResourceStatus.PROFILE_SUBMITTED.name());
+        String next=input.status().name();
+        if (previous.equals(next)) throw new IllegalArgumentException("Select a different status.");
+        jdbc.update("UPDATE lead_submissions SET resource_status=? WHERE "+SCOPE+" AND id=?",next,org(),leadId,Kind.resources.name(),id);
+        jdbc.update("INSERT INTO lead_resource_status_history(submission_id,previous_status,status,remarks,changed_by) VALUES (?,?,?,?,?)",
+                id,previous,next,input.remarks().strip(),actor());
+        activity(leadId,id,"Resource status changed: "+switch(input.status()) {
+            case PROFILE_SUBMITTED -> "Profile Submitted";
+            case INTERVIEW -> "Interview";
+            case SELECTED -> "Selected";
+            case REJECTED -> "Rejected";
+        });
+        audit(id,Kind.resources,"STATUS_CHANGE");
     }
 
     @GetMapping("/submission-summary")
@@ -136,7 +182,7 @@ public class LeadSubmissionController {
     @PostMapping(path="/{kind:resources|proposals}", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Map<String,Object> create(@PathVariable long leadId,@PathVariable Kind kind,
-            @Valid @RequestPart("submission") Input input,@RequestPart("file") MultipartFile file) {
+            @Valid @RequestPart("submission") Input input,@RequestPart(value="file",required=false) MultipartFile file) {
         return save(leadId,kind,null,input,file);
     }
 

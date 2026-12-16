@@ -404,7 +404,7 @@ public class PaymentReceivedServiceImpl implements PaymentReceivedService {
         payment.setSendThankYouEmail(Boolean.TRUE.equals(request.sendThankYouEmail()));
         payment.setBankAccountName(trim(request.bankAccountName()));
         payment.setBankName(trim(request.bankName()));
-        payment.setMaskedAccountNumber(trim(request.maskedAccountNumber()));
+        payment.setMaskedAccountNumber(com.intelliatech.app.security.banking.BankIdentifierMask.receiptAccount(trim(request.maskedAccountNumber())));
         payment.setTransactionId(trim(request.transactionId()));
         payment.setChequeNumber(trim(request.chequeNumber()));
         payment.setChequeDate(request.chequeDate());
@@ -487,7 +487,7 @@ public class PaymentReceivedServiceImpl implements PaymentReceivedService {
                 money(payment.getGrossAmountReceived()), money(tdsAmount), money(payment.getBankCharges()),
                 money(payment.getNetBankCredit()), money(allocated), money(available.subtract(allocated).max(ZERO)),
                 Boolean.TRUE.equals(payment.getReversed()) ? "Reversed" : "Paid", value(payment.getBankAccountName()),
-                value(payment.getBankName()), value(payment.getMaskedAccountNumber()), value(payment.getTransactionId()),
+                value(payment.getBankName()), value(com.intelliatech.app.security.banking.BankIdentifierMask.receiptAccount(payment.getMaskedAccountNumber())), value(payment.getTransactionId()),
                 value(payment.getChequeNumber()), payment.getChequeDate(), tds == null ? "" : value(tds.getBaseType()),
                 tds == null ? ZERO : money(tds.getBaseAmount()), tds == null ? BigDecimal.ZERO : tds.getPercentage(),
                 tds == null ? "" : value(tds.getSectionCode()), tds == null ? "" : value(tds.getCertificateNumber()),

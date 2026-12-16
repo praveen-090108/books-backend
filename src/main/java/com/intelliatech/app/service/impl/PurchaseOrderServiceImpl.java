@@ -287,7 +287,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             throw new ResourceConflictException("This Purchase Order cannot be converted to a Bill in its current status.");
         }
         if (order.getLinkedBillId() != null) throw new ResourceConflictException("A Bill has already been created for this Purchase Order.");
-        BusinessRecord bill = new BusinessRecord();
+        BusinessRecord bill = new BusinessRecord(order.getOrganizationId());
         bill.setModule("purchases"); bill.setType("bills");
         bill.setRecordNumber(nextLegacyNumber("BILL", "bills"));
         bill.setPartyName(order.getVendorName());

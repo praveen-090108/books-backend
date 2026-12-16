@@ -57,6 +57,9 @@ class VendorServiceImplTest {
 
         assertThat(response.vendorNumber()).isEqualTo("VEN-0001");
         assertThat(response.bankDetails()).isNull();
+        var legacy = org.mockito.ArgumentCaptor.forClass(BusinessRecord.class);
+        org.mockito.Mockito.verify(businessRecordRepository).save(legacy.capture());
+        assertThat(legacy.getValue().getOrganizationId()).isEqualTo(1L);
     }
 
     @Test
@@ -159,7 +162,8 @@ class VendorServiceImplTest {
             saved.setId(1L);
             return saved;
         });
-        when(businessRecordRepository.findByRecordNumber(any())).thenReturn(Optional.empty());
+        when(businessRecordRepository.findByOrganizationIdAndModuleAndTypeAndRecordNumber(
+                1L, "purchases", "vendors", "VEN-0001")).thenReturn(Optional.empty());
     }
 
     private VendorRequest request(VendorBankDetailsRequest bank) {
@@ -196,7 +200,7 @@ class VendorServiceImplTest {
             String balance,
             LocalDate date
     ) {
-        BusinessRecord record = new BusinessRecord();
+        BusinessRecord record = new BusinessRecord(1L);
         record.setId(id);
         record.setModule("purchases");
         record.setType(type);

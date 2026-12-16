@@ -30,7 +30,7 @@ class ResourceLifecycleServiceTest {
     @BeforeEach
     void setUp() {
         service = new ResourceLifecycleService(jdbc, records, users, new ObjectMapper());
-        resource = new BusinessRecord();
+        resource = new BusinessRecord(1L);
         resource.setNotes("{\"monthlySalary\":50000,\"salaryCurrency\":\"INR\"}");
     }
 
@@ -50,7 +50,7 @@ class ResourceLifecycleServiceTest {
 
     @Test
     void staffingAllocationUsesCanonicalSelectedResource() {
-        BusinessRecord project = new BusinessRecord();
+        BusinessRecord project = new BusinessRecord(1L);
         project.setId(91L);
         project.setModule("projects");
         project.setType("staffing");

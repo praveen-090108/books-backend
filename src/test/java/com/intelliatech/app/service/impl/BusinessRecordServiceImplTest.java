@@ -79,7 +79,7 @@ class BusinessRecordServiceImplTest {
 
     @Test
     void invoiceEditKeepsItsExistingNumber() {
-        BusinessRecord existing = new BusinessRecord();
+        BusinessRecord existing = new BusinessRecord(1L);
         existing.setId(42L);
         existing.setModule("sales");
         existing.setType("invoices");
@@ -112,7 +112,7 @@ class BusinessRecordServiceImplTest {
 
     @Test
     void customerEditKeepsItsExistingCode() {
-        BusinessRecord existing = new BusinessRecord();
+        BusinessRecord existing = new BusinessRecord(1L);
         existing.setId(84L);
         existing.setModule("sales");
         existing.setType("customers");

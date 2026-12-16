@@ -91,8 +91,7 @@ public class BusinessRecordServiceImpl implements com.intelliatech.app.service.B
             throw new DuplicateResourceException("Record number already exists: " + effectiveRequest.recordNumber());
         }
         BusinessRecord invoiceProject = validateInvoiceProject(module, type, effectiveRequest, null, true);
-        BusinessRecord entity = mapper.toEntity(module, type, effectiveRequest);
-        entity.setOrganizationId(organizationId);
+        BusinessRecord entity = mapper.toEntity(organizationId, module, type, effectiveRequest);
         applyResourceFields(module, type, effectiveRequest, entity, null);
         validateFixedCostProject(module, type, effectiveRequest, entity, null);
         Long currentUserId = currentUsers.getCurrentUserId();

@@ -569,7 +569,7 @@ public class VendorServiceImpl implements VendorService {
     ) {
         Vendor vendor = getVendor(id);
         byte[] attachment = statementPdf(id, dateFrom, dateTo, transactionType);
-        BusinessRecord queued = new BusinessRecord();
+        BusinessRecord queued = new BusinessRecord(vendor.getOrganizationId());
         queued.setModule("communications");
         queued.setType("vendorStatementEmails");
         queued.setRecordNumber("VSE-" + System.currentTimeMillis());
@@ -816,7 +816,9 @@ public class VendorServiceImpl implements VendorService {
     }
 
     private void syncLegacyVendor(Vendor vendor) {
-        BusinessRecord legacy = businessRecordRepository.findByRecordNumber(vendor.getVendorNumber()).orElseGet(BusinessRecord::new);
+        BusinessRecord legacy = businessRecordRepository.findByOrganizationIdAndModuleAndTypeAndRecordNumber(
+                vendor.getOrganizationId(), "purchases", "vendors", vendor.getVendorNumber())
+                .orElseGet(() -> new BusinessRecord(vendor.getOrganizationId()));
         legacy.setModule("purchases");
         legacy.setType("vendors");
         legacy.setRecordNumber(vendor.getVendorNumber());

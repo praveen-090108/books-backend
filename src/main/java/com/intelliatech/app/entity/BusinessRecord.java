@@ -33,6 +33,17 @@ import org.hibernate.annotations.TenantId;
 @EntityListeners(AuditingEntityListener.class)
 public class BusinessRecord {
 
+    protected BusinessRecord() {
+        // Required by JPA.
+    }
+
+    public BusinessRecord(Long organizationId) {
+        if (organizationId == null || organizationId <= 0) {
+            throw new IllegalArgumentException("A valid organization is required to create a business record.");
+        }
+        this.organizationId = organizationId;
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

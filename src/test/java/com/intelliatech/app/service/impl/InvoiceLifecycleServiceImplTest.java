@@ -80,7 +80,7 @@ class InvoiceLifecycleServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        BusinessRecord invoice = new BusinessRecord();
+        BusinessRecord invoice = new BusinessRecord(1L);
         invoice.setId(41L);
         invoice.setModule("sales");
         invoice.setType("invoices");
@@ -337,7 +337,7 @@ class InvoiceLifecycleServiceImplTest {
     @Test
     void linkedCreditNoteIsCappedAtRemainingInvoiceBalance() {
         service.recordPayment(41L, payment("80000.00", "0.00", false, null, null, "partial-before-credit"));
-        BusinessRecord creditNote = new BusinessRecord();
+        BusinessRecord creditNote = new BusinessRecord(1L);
         creditNote.setId(81L);
         creditNote.setRecordNumber("CN-000081");
         InvoiceCreditNoteLink link = new InvoiceCreditNoteLink();
@@ -359,7 +359,7 @@ class InvoiceLifecycleServiceImplTest {
 
     @Test
     void appliedCreditNoteClosesCreditAndClearsInvoiceBalanceUntilRemoved() {
-        BusinessRecord creditNote = new BusinessRecord();
+        BusinessRecord creditNote = new BusinessRecord(1L);
         creditNote.setId(81L);
         creditNote.setModule("sales");
         creditNote.setType("creditNotes");
@@ -390,14 +390,14 @@ class InvoiceLifecycleServiceImplTest {
 
     @Test
     void eligibleCreditNoteInvoicesAreCustomerScopedAndKeepCurrentEditInvoice() {
-        BusinessRecord customer = new BusinessRecord();
+        BusinessRecord customer = new BusinessRecord(1L);
         customer.setId(7L);
         customer.setModule("sales");
         customer.setType("customers");
         customer.setPartyName("ABC Corporation");
         customer.setNotes("{\"billingAddress\":\"12 Main Street\",\"country\":\"India\",\"state\":\"Tamil Nadu (33)\"}");
 
-        BusinessRecord creditNote = new BusinessRecord();
+        BusinessRecord creditNote = new BusinessRecord(1L);
         creditNote.setId(81L);
         creditNote.setRecordNumber("CN-000081");
         InvoiceCreditNoteLink link = new InvoiceCreditNoteLink();

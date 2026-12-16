@@ -140,7 +140,7 @@ class InvoiceToEInvoiceMapperTest {
     }
 
     private BusinessRecord record(String module, String type, String number, String name) {
-        BusinessRecord record = new BusinessRecord();
+        BusinessRecord record = new BusinessRecord(1L);
         record.setModule(module);
         record.setType(type);
         record.setRecordNumber(number);

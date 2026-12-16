@@ -373,8 +373,8 @@ public class ExpenseServiceImpl implements ExpenseService {
 
     private void syncLegacyRecord(Expense expense) {
         BusinessRecord record = businessRecordRepository.findByOrganizationIdAndModuleAndTypeAndRecordNumber(
-                expense.getOrganizationId(), "purchases", "expenses", expense.getExpenseNumber()).orElseGet(BusinessRecord::new);
-        record.setOrganizationId(expense.getOrganizationId());
+                expense.getOrganizationId(), "purchases", "expenses", expense.getExpenseNumber())
+                .orElseGet(() -> new BusinessRecord(expense.getOrganizationId()));
         record.setModule("purchases");
         record.setType("expenses");
         record.setRecordNumber(expense.getExpenseNumber());

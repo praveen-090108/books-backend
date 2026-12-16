@@ -47,8 +47,8 @@ public class BusinessRecordMapper {
         );
     }
 
-    public BusinessRecord toEntity(String module, String type, BusinessRecordRequest request) {
-        BusinessRecord record = new BusinessRecord();
+    public BusinessRecord toEntity(Long organizationId, String module, String type, BusinessRecordRequest request) {
+        BusinessRecord record = new BusinessRecord(organizationId);
         record.setModule(module);
         record.setType(type);
         copy(request, record);

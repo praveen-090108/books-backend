@@ -50,7 +50,7 @@ class EInvoiceServiceImplTest {
         var config=new IrpConfiguration(); config.setProvider("EY_IRP_5"); config.setEnvironment(IrpEnvironment.SANDBOX); config.setGstin("23AAECI4774Q1Z0");
         lenient().when(configurations.getActiveConfiguration(1L)).thenReturn(config);
         service = new EInvoiceServiceImpl(records, details, logs, mapper, irpClient, configurations, objectMapper);
-        creditNote = new BusinessRecord();
+        creditNote = new BusinessRecord(1L);
         creditNote.setId(81L);
         creditNote.setModule("sales");
         creditNote.setType("creditNotes");

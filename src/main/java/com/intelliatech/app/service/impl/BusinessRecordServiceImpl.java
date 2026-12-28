@@ -178,6 +178,12 @@ public class BusinessRecordServiceImpl implements com.intelliatech.app.service.B
 
     private void validateStaffingProject(String module, String type, BusinessRecordRequest request) {
         if (!"projects".equalsIgnoreCase(module) || !"staffing".equalsIgnoreCase(type)) return;
+        JsonNode staffingNotes = null;
+        if (StringUtils.hasText(request.notes())) {
+            try { staffingNotes = objectMapper.readTree(request.notes()); }
+            catch (com.fasterxml.jackson.core.JsonProcessingException ignored) { /* Legacy free-text notes. */ }
+        }
+        validateOptionalCommercialNumber(staffingNotes, "commission", null, "Monthly commission");
         if (!Set.of("Active", "Hold", "Close").contains(request.status())) {
             throw new IllegalArgumentException("Staffing Project Status must be Active, Hold or Close.");
         }
@@ -314,11 +320,27 @@ public class BusinessRecordServiceImpl implements com.intelliatech.app.service.B
             JsonNode notes=objectMapper.readTree(request.notes());String country=text(notes,"country"),state=text(notes,"state"),shippingCountry=text(notes,"shippingCountry"),shippingState=text(notes,"shippingState"),treatment=text(notes,"gstTreatment"),category=text(notes,"gstCategory");
             validateState(country,state,"Billing");if(StringUtils.hasText(shippingState))validateState(shippingCountry,shippingState,"Shipping");
             if(!GST_TREATMENTS.contains(treatment))throw new IllegalArgumentException("Please select a valid GST Treatment.");
+            validateOptionalCommercialNumber(notes, "tdsPercentage", BigDecimal.valueOf(100), "TDS percentage");
+            if ((!Set.of("india","in","ind").contains(country.toLowerCase(Locale.ROOT)) || "Overseas".equals(treatment))
+                    && StringUtils.hasText(text(notes,"tdsPercentage"))) {
+                throw new IllegalArgumentException("TDS percentage is not applicable to overseas customers.");
+            }
             Map<String,String> categories=Map.of("Registered Business - Regular","Regular","Registered Business - Composition","Composition","Unregistered Business","Unregistered","Consumer","Consumer","Overseas","Overseas","Special Economic Zone (SEZ)","SEZ","Deemed Export","Deemed Export");
             if(!categories.get(treatment).equals(category))throw new IllegalArgumentException("GST Category must match the selected GST Treatment.");
             String gstin=text(notes,"gstin");if(treatment.startsWith("Registered Business")&&!gstin.matches("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$"))throw new IllegalArgumentException("Enter a valid 15-character GSTIN for a registered business.");
             JsonNode attachments=notes.get("attachments");if(attachments!=null&&attachments.isArray())for(JsonNode file:attachments)if(!StringUtils.hasText(text(file,"fileName"))||!StringUtils.hasText(text(file,"url")))throw new IllegalArgumentException("Customer attachment metadata is invalid.");
         }catch(IllegalArgumentException exception){throw exception;}catch(Exception exception){throw new IllegalArgumentException("Customer details are invalid.");}
+    }
+    private void validateOptionalCommercialNumber(JsonNode details, String field, BigDecimal max, String label) {
+        JsonNode value = details == null ? null : details.get(field);
+        if (value == null || value.isNull()) return;
+        String literal = value.asText().strip();
+        if (value.isTextual() && literal.isEmpty()) return;
+        if (!literal.matches("[0-9]{1,12}(\\.[0-9]{1,2})?")
+                || (max != null && new BigDecimal(literal).compareTo(max) > 0)) {
+            throw new IllegalArgumentException(label + " must be a non-negative number with up to two decimal places"
+                    + (max == null ? "." : " and cannot exceed " + max + "."));
+        }
     }
     private void validateState(String country,String state,String label){if(!CUSTOMER_STATES.containsKey(country))throw new IllegalArgumentException(label+" country is not supported.");if(!StringUtils.hasText(state)||!CUSTOMER_STATES.get(country).contains(state))throw new IllegalArgumentException(label+" State must belong to the selected Country.");}
     private String text(JsonNode node,String key){JsonNode value=node==null?null:node.get(key);return value==null||value.isNull()?"":value.asText().trim();}
